@@ -172,7 +172,7 @@ if (hash) {
   $('maker').hidden = false;
   const getTok = () => { try { return localStorage.getItem(TOK_KEY) || ''; } catch { return ''; } };
   const showTok = () => { $('tokSum').textContent = getTok() ? '⚙️ GitHub token ✓ saved' : '⚙️ GitHub token (not set — short links need this)'; if (!getTok()) $('tokBox').open = true; };
-  $('tokSave').onclick = () => { try { localStorage.setItem(TOK_KEY, $('tok').value.trim()); } catch {} $('tok').value=''; showTok(); };
+  $('tokSave').onclick = () => { try { localStorage.setItem(TOK_KEY, $('tok').value.replace(/\s+/g,'')); } catch {} $('tok').value=''; showTok(); };
   $('tokForget').onclick = () => { try { localStorage.removeItem(TOK_KEY); } catch {} showTok(); };
   showTok();
 
@@ -185,7 +185,8 @@ if (hash) {
     const H = { Authorization: 'Bearer ' + tok, Accept: 'application/vnd.github+json' };
     for (let attempt = 0; attempt < 2; attempt++) {
       const r = await fetch(api + '?ref=' + BRANCH + '&t=' + Date.now(), { headers: H, cache: 'no-store' });
-      if (r.status === 401 || r.status === 403) throw new Error('GitHub token is invalid or has no write access.');
+      if (r.status === 401) throw new Error('GitHub token is wrong or expired (401). Make a new token and paste it again.');
+      if (r.status === 403 || r.status === 404) throw new Error('This token can\'t access the calevana repo (' + r.status + '). Check Repository access = calevana.');
       let links = {}, sha;
       if (r.ok) { const j = await r.json(); sha = j.sha; links = JSON.parse(b64.dec(j.content) || '{}'); }
       else if (r.status !== 404) throw new Error('Could not read links.json (' + r.status + ').');
@@ -196,6 +197,7 @@ if (hash) {
       const w = await fetch(api, { method: 'PUT', headers: H, body: JSON.stringify(body) });
       if (w.ok) return;
       if (w.status === 409 && attempt === 0) continue; // someone else saved at the same time, retry once
+      if (w.status === 403 || w.status === 404) throw new Error('Token can read but not write (' + w.status + '). Set Contents = Read and write.');
       throw new Error('Could not save to GitHub (' + w.status + ').');
     }
   }
