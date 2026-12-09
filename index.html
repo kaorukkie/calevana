@@ -71,6 +71,8 @@
     <input id="mUrl" value="https://ellipsus.com/read/2Z0tVGp5MU3xx0HmIMbkK3/Guilty-Pleasure-4">
     <label>Password</label>
     <input id="mPass" type="text" autocomplete="off">
+    <label>Short ID (optional, e.g. gp5)</label>
+    <input id="mId" placeholder="gp5" autocomplete="off">
     <button type="submit">Create link</button>
     <div class="err" id="mErr"></div>
   </form>
@@ -78,6 +80,13 @@
     <label>Share this link:</label>
     <textarea id="mLink" readonly></textarea>
     <button type="button" id="mCopy">Copy link</button>
+    <div id="mShortBox" hidden>
+      <label>Short link (works after you add the entry below to links.json):</label>
+      <textarea id="mShort" readonly style="height:48px"></textarea>
+      <label>Paste this into links.json:</label>
+      <textarea id="mEntry" readonly style="height:140px"></textarea>
+      <button type="button" id="mCopyEntry">Copy entry</button>
+    </div>
   </div>
   <p class="small">Your password is never stored anywhere. If you forget it, just create a new link.</p>
 </div>
@@ -110,10 +119,24 @@ async function open_(blob, pass){
 }
 
 const hash = location.hash.slice(1);
+const SHORT_ID = /^[a-z0-9_-]{1,40}$/i;
+
+async function loadPayload(h){
+  // Short link: #gp4 -> look it up in links.json
+  if (SHORT_ID.test(h) && h.length < 60) {
+    try {
+      const r = await fetch('links.json', {cache:'no-cache'});
+      if (r.ok) { const all = await r.json(); if (all[h]) return all[h]; }
+    } catch {}
+  }
+  // Old long link: #eyJ0Ijoi... still works
+  try { return JSON.parse(strFrom(h)); } catch { return null; }
+}
+
 if (hash) {
   // ---- read mode ----
-  let data;
-  try { data = JSON.parse(strFrom(hash)); } catch { data = null; }
+  (async () => {
+  const data = await loadPayload(hash);
   const gate = document.getElementById('gate'); gate.hidden = false;
   if (!data || !data.d) {
     document.getElementById('gForm').hidden = true;
@@ -137,6 +160,7 @@ if (hash) {
       }
     });
   }
+  })();
 } else {
   // ---- create mode ----
   document.getElementById('maker').hidden = false;
@@ -150,11 +174,24 @@ if (hash) {
     const link = location.href.split('#')[0] + '#' + strTo(JSON.stringify(payload));
     document.getElementById('mLink').value = link;
     document.getElementById('mOut').hidden = false;
+    const id = document.getElementById('mId').value.trim();
+    const box = document.getElementById('mShortBox');
+    if (id) {
+      if (!SHORT_ID.test(id)) { box.hidden = true; return err.textContent = 'Short ID: letters, numbers, - or _ only.'; }
+      document.getElementById('mShort').value = location.href.split('#')[0] + '#' + id;
+      document.getElementById('mEntry').value = '"' + id + '": ' + JSON.stringify(payload, null, 2) + ',';
+      box.hidden = false;
+    } else box.hidden = true;
   });
   document.getElementById('mCopy').addEventListener('click', async () => {
     const t = document.getElementById('mLink'); t.select();
     try { await navigator.clipboard.writeText(t.value); } catch { document.execCommand('copy'); }
     document.getElementById('mCopy').textContent = 'Copied ✓';
+  });
+  document.getElementById('mCopyEntry').addEventListener('click', async () => {
+    const t = document.getElementById('mEntry'); t.select();
+    try { await navigator.clipboard.writeText(t.value); } catch { document.execCommand('copy'); }
+    document.getElementById('mCopyEntry').textContent = 'Copied ✓';
   });
 }
 </script>
