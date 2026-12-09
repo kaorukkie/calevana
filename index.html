@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>🔒 Protected</title>
+<style>
+  :root{--bg:#f4f1ec;--card:#fffdf9;--ink:#2b2622;--muted:#8a8078;--accent:#b5546a;--line:#e5ded5}
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;
+       background:var(--bg);color:var(--ink);font-family:Georgia,"Times New Roman",serif;padding:24px}
+  .card{width:100%;max-width:420px;background:var(--card);border:1px solid var(--line);
+        border-radius:14px;padding:32px 28px;box-shadow:0 8px 30px rgba(60,40,30,.06);text-align:center}
+  .lock{font-size:34px;margin-bottom:6px}
+  h1{font-size:22px;margin:4px 0 6px;font-weight:normal;word-break:break-word}
+  .sub{color:var(--muted);font-size:14px;margin:0 0 20px}
+  .hint{background:#f8f2ea;border:1px dashed var(--line);border-radius:8px;padding:10px 12px;
+        font-size:14px;color:#6b5f56;margin:0 0 18px;text-align:left;white-space:pre-wrap}
+  .hint b{display:block;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:2px}
+  label{display:block;text-align:left;font-size:13px;color:var(--muted);margin:12px 0 4px}
+  input,textarea{width:100%;padding:11px 12px;border:1px solid var(--line);border-radius:8px;
+        font:15px/1.4 system-ui,sans-serif;background:#fff;color:var(--ink)}
+  input:focus,textarea:focus{outline:2px solid var(--accent);outline-offset:-1px;border-color:transparent}
+  button{margin-top:14px;width:100%;padding:12px;border:0;border-radius:8px;background:var(--accent);
+        color:#fff;font:600 15px system-ui,sans-serif;cursor:pointer}
+  button:hover{filter:brightness(1.07)}
+  button:disabled{opacity:.6;cursor:wait}
+  .err{color:#b03a3a;font:14px system-ui,sans-serif;min-height:20px;margin-top:10px}
+  .out{margin-top:16px;text-align:left}
+  .out textarea{font-size:12px;height:90px}
+  .small{font:12px system-ui,sans-serif;color:var(--muted);margin-top:18px}
+  .shake{animation:shake .35s}
+  @keyframes shake{25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
+  [hidden]{display:none!important}
+</style>
+</head>
+<body>
+
+<!-- MODE BACA: muncul kalau URL punya #... -->
+<div class="card" id="gate" hidden>
+  <div class="lock">🔒</div>
+  <h1 id="gTitle">Protected</h1>
+  <p class="sub">Tulisan ini dikunci. Masukkan password untuk membaca.</p>
+  <div class="hint" id="gHint" hidden><b>Petunjuk</b><span></span></div>
+  <form id="gForm">
+    <input id="gPass" type="password" placeholder="Password" autocomplete="off" autofocus>
+    <button id="gBtn" type="submit">Buka</button>
+    <div class="err" id="gErr"></div>
+  </form>
+</div>
+
+<!-- MODE BUAT: muncul kalau URL tanpa #... -->
+<div class="card" id="maker" hidden>
+  <div class="lock">🗝️</div>
+  <h1>Buat link berpassword</h1>
+  <p class="sub">Link tujuan dienkripsi pakai password, jadi tidak kelihatan di kode halaman.</p>
+  <form id="mForm">
+    <label>Judul (kelihatan sebelum buka)</label>
+    <input id="mTitle" value="Guilty Pleasure 4">
+    <label>Petunjuk password (opsional, kelihatan)</label>
+    <textarea id="mHint" rows="2" placeholder="mis. nama kucing si tokoh utama, huruf kecil"></textarea>
+    <label>Link tujuan</label>
+    <input id="mUrl" value="https://ellipsus.com/read/2Z0tVGp5MU3xx0HmIMbkK3/Guilty-Pleasure-4">
+    <label>Password</label>
+    <input id="mPass" type="text" autocomplete="off">
+    <button type="submit">Buat link</button>
+    <div class="err" id="mErr"></div>
+  </form>
+  <div class="out" id="mOut" hidden>
+    <label>Link untuk dibagikan:</label>
+    <textarea id="mLink" readonly></textarea>
+    <button type="button" id="mCopy">Salin link</button>
+  </div>
+  <p class="small">Password tidak disimpan di mana pun. Kalau lupa, buat link baru saja.</p>
+</div>
+
+<script>
+const enc = new TextEncoder(), dec = new TextDecoder();
+const b64u = {
+  to: buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,''),
+  from: s => { s = s.replace(/-/g,'+').replace(/_/g,'/'); while (s.length % 4) s += '=';
+               return Uint8Array.from(atob(s), c => c.charCodeAt(0)); }
+};
+const strTo = s => b64u.to(enc.encode(s));
+const strFrom = s => dec.decode(b64u.from(s));
+
+async function keyFrom(pass, salt){
+  const base = await crypto.subtle.importKey('raw', enc.encode(pass), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({name:'PBKDF2', salt, iterations:250000, hash:'SHA-256'},
+                                 base, {name:'AES-GCM', length:256}, false, ['encrypt','decrypt']);
+}
+async function seal(text, pass){
+  const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM', iv}, await keyFrom(pass, salt), enc.encode(text)));
+  const all = new Uint8Array(28 + ct.length); all.set(salt); all.set(iv, 16); all.set(ct, 28);
+  return b64u.to(all);
+}
+async function open_(blob, pass){
+  const all = b64u.from(blob);
+  const pt = await crypto.subtle.decrypt({name:'AES-GCM', iv: all.slice(16,28)}, await keyFrom(pass, all.slice(0,16)), all.slice(28));
+  return dec.decode(pt);
+}
+
+const hash = location.hash.slice(1);
+if (hash) {
+  // ---- mode baca ----
+  let data;
+  try { data = JSON.parse(strFrom(hash)); } catch { data = null; }
+  const gate = document.getElementById('gate'); gate.hidden = false;
+  if (!data || !data.d) {
+    document.getElementById('gForm').hidden = true;
+    document.querySelector('#gate .sub').textContent = 'Link ini rusak atau tidak lengkap.';
+  } else {
+    if (data.t) { document.getElementById('gTitle').textContent = data.t; document.title = '🔒 ' + data.t; }
+    if (data.h) { const h = document.getElementById('gHint'); h.hidden = false; h.querySelector('span').textContent = data.h; }
+    document.getElementById('gForm').addEventListener('submit', async e => {
+      e.preventDefault();
+      const btn = document.getElementById('gBtn'), err = document.getElementById('gErr');
+      btn.disabled = true; err.textContent = '';
+      try {
+        const url = await open_(data.d, document.getElementById('gPass').value);
+        if (!/^https?:\/\//i.test(url)) throw 0;
+        location.replace(url);
+      } catch {
+        err.textContent = 'Password salah.';
+        gate.classList.remove('shake'); void gate.offsetWidth; gate.classList.add('shake');
+        btn.disabled = false;
+      }
+    });
+  }
+} else {
+  // ---- mode buat ----
+  document.getElementById('maker').hidden = false;
+  document.getElementById('mForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    const url = document.getElementById('mUrl').value.trim(), pass = document.getElementById('mPass').value;
+    const err = document.getElementById('mErr'); err.textContent = '';
+    if (!/^https?:\/\//i.test(url)) return err.textContent = 'Link tujuan harus diawali https://';
+    if (!pass) return err.textContent = 'Isi password dulu.';
+    const payload = { t: document.getElementById('mTitle').value.trim(), h: document.getElementById('mHint').value.trim(), d: await seal(url, pass) };
+    const link = location.href.split('#')[0] + '#' + strTo(JSON.stringify(payload));
+    document.getElementById('mLink').value = link;
+    document.getElementById('mOut').hidden = false;
+  });
+  document.getElementById('mCopy').addEventListener('click', async () => {
+    const t = document.getElementById('mLink'); t.select();
+    try { await navigator.clipboard.writeText(t.value); } catch { document.execCommand('copy'); }
+    document.getElementById('mCopy').textContent = 'Tersalin ✓';
+  });
+}
+</script>
+</body>
+</html>
