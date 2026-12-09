@@ -1,32 +1,36 @@
 <!DOCTYPE html>
-<html lang="id">
+<html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title>🔒 Protected</title>
 <style>
-  :root{--bg:#f4f1ec;--card:#fffdf9;--ink:#2b2622;--muted:#8a8078;--accent:#b5546a;--line:#e5ded5}
+  :root{--bg:#0b0b0c;--card:#151517;--ink:#ecebe8;--muted:#8d8b87;--accent:#c9c6bf;--line:#2a2a2d}
   *{box-sizing:border-box}
   body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;
        background:var(--bg);color:var(--ink);font-family:Georgia,"Times New Roman",serif;padding:24px}
   .card{width:100%;max-width:420px;background:var(--card);border:1px solid var(--line);
-        border-radius:14px;padding:32px 28px;box-shadow:0 8px 30px rgba(60,40,30,.06);text-align:center}
+        border-radius:14px;padding:32px 28px;box-shadow:0 10px 40px rgba(0,0,0,.6);text-align:center}
   .lock{font-size:34px;margin-bottom:6px}
   h1{font-size:22px;margin:4px 0 6px;font-weight:normal;word-break:break-word}
   .sub{color:var(--muted);font-size:14px;margin:0 0 20px}
-  .hint{background:#f8f2ea;border:1px dashed var(--line);border-radius:8px;padding:10px 12px;
-        font-size:14px;color:#6b5f56;margin:0 0 18px;text-align:left;white-space:pre-wrap}
+  .hint{background:#1c1c1f;border:1px dashed var(--line);border-radius:8px;padding:10px 12px;
+        font-size:14px;color:#bdbab4;margin:0 0 18px;text-align:left;white-space:pre-wrap}
   .hint b{display:block;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:2px}
   label{display:block;text-align:left;font-size:13px;color:var(--muted);margin:12px 0 4px}
   input,textarea{width:100%;padding:11px 12px;border:1px solid var(--line);border-radius:8px;
-        font:15px/1.4 system-ui,sans-serif;background:#fff;color:var(--ink)}
+        font:15px/1.4 system-ui,sans-serif;background:#0e0e10;color:var(--ink)}
+  input::placeholder,textarea::placeholder{color:#5c5a57}
+  .cw{background:#1f1416;border:1px solid #4a2a30;border-radius:8px;padding:12px 14px;margin:0 0 18px;
+      text-align:left;font:14px/1.5 system-ui,sans-serif;color:#e6cfd3;white-space:pre-wrap}
+  .cw b{display:block;font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:#d98a98;margin-bottom:4px}
   input:focus,textarea:focus{outline:2px solid var(--accent);outline-offset:-1px;border-color:transparent}
   button{margin-top:14px;width:100%;padding:12px;border:0;border-radius:8px;background:var(--accent);
-        color:#fff;font:600 15px system-ui,sans-serif;cursor:pointer}
+        color:#0b0b0c;font:600 15px system-ui,sans-serif;cursor:pointer}
   button:hover{filter:brightness(1.07)}
   button:disabled{opacity:.6;cursor:wait}
-  .err{color:#b03a3a;font:14px system-ui,sans-serif;min-height:20px;margin-top:10px}
+  .err{color:#e07a7a;font:14px system-ui,sans-serif;min-height:20px;margin-top:10px}
   .out{margin-top:16px;text-align:left}
   .out textarea{font-size:12px;height:90px}
   .small{font:12px system-ui,sans-serif;color:var(--muted);margin-top:18px}
@@ -37,42 +41,45 @@
 </head>
 <body>
 
-<!-- MODE BACA: muncul kalau URL punya #... -->
+<!-- READ MODE: shown when URL has #... -->
 <div class="card" id="gate" hidden>
   <div class="lock">🔒</div>
   <h1 id="gTitle">Protected</h1>
-  <p class="sub">Tulisan ini dikunci. Masukkan password untuk membaca.</p>
-  <div class="hint" id="gHint" hidden><b>Petunjuk</b><span></span></div>
+  <p class="sub">This work is password protected.</p>
+  <div class="cw" id="gCW" hidden><b>⚠ Content / Trigger Warnings</b><span></span></div>
+  <div class="hint" id="gHint" hidden><b>Password hint</b><span></span></div>
   <form id="gForm">
     <input id="gPass" type="password" placeholder="Password" autocomplete="off" autofocus>
-    <button id="gBtn" type="submit">Buka</button>
+    <button id="gBtn" type="submit">Enter</button>
     <div class="err" id="gErr"></div>
   </form>
 </div>
 
-<!-- MODE BUAT: muncul kalau URL tanpa #... -->
+<!-- CREATE MODE: shown when URL has no #... -->
 <div class="card" id="maker" hidden>
   <div class="lock">🗝️</div>
-  <h1>Buat link berpassword</h1>
-  <p class="sub">Link tujuan dienkripsi pakai password, jadi tidak kelihatan di kode halaman.</p>
+  <h1>Create a protected link</h1>
+  <p class="sub">The destination link is encrypted with your password, so it never appears in the page source.</p>
   <form id="mForm">
-    <label>Judul (kelihatan sebelum buka)</label>
+    <label>Title (shown before unlocking)</label>
     <input id="mTitle" value="Guilty Pleasure 4">
-    <label>Petunjuk password (opsional, kelihatan)</label>
-    <textarea id="mHint" rows="2" placeholder="mis. nama kucing si tokoh utama, huruf kecil"></textarea>
-    <label>Link tujuan</label>
+    <label>Content / trigger warnings (optional, shown)</label>
+    <textarea id="mCW" rows="3" placeholder="e.g. explicit content, minors DNI, character death, blood"></textarea>
+    <label>Password hint (optional, shown)</label>
+    <textarea id="mHint" rows="2" placeholder="e.g. the MC's cat's name, all lowercase"></textarea>
+    <label>Destination link</label>
     <input id="mUrl" value="https://ellipsus.com/read/2Z0tVGp5MU3xx0HmIMbkK3/Guilty-Pleasure-4">
     <label>Password</label>
     <input id="mPass" type="text" autocomplete="off">
-    <button type="submit">Buat link</button>
+    <button type="submit">Create link</button>
     <div class="err" id="mErr"></div>
   </form>
   <div class="out" id="mOut" hidden>
-    <label>Link untuk dibagikan:</label>
+    <label>Share this link:</label>
     <textarea id="mLink" readonly></textarea>
-    <button type="button" id="mCopy">Salin link</button>
+    <button type="button" id="mCopy">Copy link</button>
   </div>
-  <p class="small">Password tidak disimpan di mana pun. Kalau lupa, buat link baru saja.</p>
+  <p class="small">Your password is never stored anywhere. If you forget it, just create a new link.</p>
 </div>
 
 <script>
@@ -104,15 +111,16 @@ async function open_(blob, pass){
 
 const hash = location.hash.slice(1);
 if (hash) {
-  // ---- mode baca ----
+  // ---- read mode ----
   let data;
   try { data = JSON.parse(strFrom(hash)); } catch { data = null; }
   const gate = document.getElementById('gate'); gate.hidden = false;
   if (!data || !data.d) {
     document.getElementById('gForm').hidden = true;
-    document.querySelector('#gate .sub').textContent = 'Link ini rusak atau tidak lengkap.';
+    document.querySelector('#gate .sub').textContent = 'This link is broken or incomplete.';
   } else {
     if (data.t) { document.getElementById('gTitle').textContent = data.t; document.title = '🔒 ' + data.t; }
+    if (data.w) { const w = document.getElementById('gCW'); w.hidden = false; w.querySelector('span').textContent = data.w; }
     if (data.h) { const h = document.getElementById('gHint'); h.hidden = false; h.querySelector('span').textContent = data.h; }
     document.getElementById('gForm').addEventListener('submit', async e => {
       e.preventDefault();
@@ -123,22 +131,22 @@ if (hash) {
         if (!/^https?:\/\//i.test(url)) throw 0;
         location.replace(url);
       } catch {
-        err.textContent = 'Password salah.';
+        err.textContent = 'Wrong password.';
         gate.classList.remove('shake'); void gate.offsetWidth; gate.classList.add('shake');
         btn.disabled = false;
       }
     });
   }
 } else {
-  // ---- mode buat ----
+  // ---- create mode ----
   document.getElementById('maker').hidden = false;
   document.getElementById('mForm').addEventListener('submit', async e => {
     e.preventDefault();
     const url = document.getElementById('mUrl').value.trim(), pass = document.getElementById('mPass').value;
     const err = document.getElementById('mErr'); err.textContent = '';
-    if (!/^https?:\/\//i.test(url)) return err.textContent = 'Link tujuan harus diawali https://';
-    if (!pass) return err.textContent = 'Isi password dulu.';
-    const payload = { t: document.getElementById('mTitle').value.trim(), h: document.getElementById('mHint').value.trim(), d: await seal(url, pass) };
+    if (!/^https?:\/\//i.test(url)) return err.textContent = 'The destination link must start with https://';
+    if (!pass) return err.textContent = 'Please enter a password.';
+    const payload = { t: document.getElementById('mTitle').value.trim(), w: document.getElementById('mCW').value.trim(), h: document.getElementById('mHint').value.trim(), d: await seal(url, pass) };
     const link = location.href.split('#')[0] + '#' + strTo(JSON.stringify(payload));
     document.getElementById('mLink').value = link;
     document.getElementById('mOut').hidden = false;
@@ -146,7 +154,7 @@ if (hash) {
   document.getElementById('mCopy').addEventListener('click', async () => {
     const t = document.getElementById('mLink'); t.select();
     try { await navigator.clipboard.writeText(t.value); } catch { document.execCommand('copy'); }
-    document.getElementById('mCopy').textContent = 'Tersalin ✓';
+    document.getElementById('mCopy').textContent = 'Copied ✓';
   });
 }
 </script>
