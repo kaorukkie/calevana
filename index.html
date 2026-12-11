@@ -55,7 +55,26 @@
   </form>
 </div>
 
-<!-- CREATE MODE: shown when URL has no #... -->
+<!-- EMPTY: shown when URL has no #... and no ?admin -->
+<div class="card" id="empty" hidden>
+  <div class="lock">🔒</div>
+  <h1>Nothing here</h1>
+  <p class="sub" style="margin:0">Open the link you were given to read.</p>
+</div>
+
+<!-- UNLOCK ADMIN: ?admin without a verified token -->
+<div class="card" id="adminGate" hidden>
+  <div class="lock">🗝️</div>
+  <h1>Owner only</h1>
+  <p class="sub">Paste your GitHub token to create links.</p>
+  <form id="aForm">
+    <input id="aTok" type="password" placeholder="github_pat_..." autocomplete="off">
+    <button type="submit" id="aBtn">Unlock</button>
+    <div class="err" id="aErr"></div>
+  </form>
+</div>
+
+<!-- CREATE MODE: ?admin with a verified token -->
 <div class="card" id="maker" hidden>
   <div class="lock">🗝️</div>
   <h1>Create a protected link</h1>
@@ -81,17 +100,8 @@
     <textarea id="mShort" readonly style="height:48px"></textarea>
     <button type="button" id="mCopy">Copy short link</button>
     <p class="small" id="mNote"></p>
-    <details style="margin-top:10px"><summary class="small" style="cursor:pointer">Long link (backup)</summary>
-      <textarea id="mLink" readonly style="margin-top:6px"></textarea>
-    </details>
   </div>
-  <details style="margin-top:18px;text-align:left" id="tokBox">
-    <summary class="small" style="cursor:pointer" id="tokSum">⚙️ GitHub token</summary>
-    <p class="small" style="margin-top:8px">Saved only in this browser, so the page can add short links to links.json for you.</p>
-    <input id="tok" type="password" placeholder="github_pat_..." autocomplete="off">
-    <button type="button" id="tokSave">Save token</button>
-    <button type="button" id="tokForget" style="background:#2a2a2d;color:var(--ink)">Forget token</button>
-  </details>
+  <button type="button" id="tokForget" style="background:#2a2a2d;color:var(--ink)">Lock (forget token on this device)</button>
   <p class="small">Your password is never stored anywhere. If you forget it, just create a new link.</p>
 </div>
 
@@ -133,11 +143,12 @@ async function loadPayload(h){
       if (r.ok) { const all = await r.json(); if (all[h]) return all[h]; }
     } catch {}
   }
-  // Old long link: #eyJ0Ijoi... still works
-  try { return JSON.parse(strFrom(h)); } catch { return null; }
+  // Only links saved in links.json work (long #eyJ... links are not accepted)
+  return null;
 }
 
-if (hash) {
+const ADMIN = new URLSearchParams(location.search).has('admin');
+if (hash && !ADMIN) {
   // ---- read mode ----
   (async () => {
   const data = await loadPayload(hash);
@@ -165,16 +176,32 @@ if (hash) {
     });
   }
   })();
+} else if (!ADMIN) {
+  document.getElementById('empty').hidden = false;
 } else {
-  // ---- create mode ----
+  // ---- create mode (owner only) ----
   const REPO = 'kaorukkie/calevana', BRANCH = 'main', TOK_KEY = 'calevana_gh_token';
   const $ = id => document.getElementById(id);
-  $('maker').hidden = false;
   const getTok = () => { try { return localStorage.getItem(TOK_KEY) || ''; } catch { return ''; } };
-  const showTok = () => { $('tokSum').textContent = getTok() ? '⚙️ GitHub token ✓ saved' : '⚙️ GitHub token (not set — short links need this)'; if (!getTok()) $('tokBox').open = true; };
-  $('tokSave').onclick = () => { try { localStorage.setItem(TOK_KEY, $('tok').value.replace(/\s+/g,'')); } catch {} $('tok').value=''; showTok(); };
-  $('tokForget').onclick = () => { try { localStorage.removeItem(TOK_KEY); } catch {} showTok(); };
-  showTok();
+  // A token only counts if GitHub says it can push to this repo
+  async function canWrite(tok){
+    try {
+      const r = await fetch('https://api.github.com/repos/' + REPO, { headers: { Authorization: 'Bearer ' + tok, Accept: 'application/vnd.github+json' }, cache: 'no-store' });
+      if (!r.ok) return false;
+      const j = await r.json(); return !!(j.permissions && j.permissions.push);
+    } catch { return false; }
+  }
+  const showMaker = () => { $('adminGate').hidden = true; $('maker').hidden = false; };
+  const showGate = () => { $('maker').hidden = true; $('adminGate').hidden = false; };
+  (async () => { const t = getTok(); if (t && await canWrite(t)) showMaker(); else { try { localStorage.removeItem(TOK_KEY); } catch {} showGate(); } })();
+  $('aForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    const t = $('aTok').value.replace(/\s+/g,''); $('aErr').textContent = ''; $('aBtn').disabled = true;
+    if (t && await canWrite(t)) { try { localStorage.setItem(TOK_KEY, t); } catch {} $('aTok').value = ''; showMaker(); }
+    else $('aErr').textContent = 'This token has no write access to the calevana repo.';
+    $('aBtn').disabled = false;
+  });
+  $('tokForget').onclick = () => { try { localStorage.removeItem(TOK_KEY); } catch {} showGate(); };
 
   const b64 = { enc: str => { const u = enc.encode(str); let bin=''; for (const c of u) bin += String.fromCharCode(c); return btoa(bin); },
                 dec: s => dec.decode(Uint8Array.from(atob(s.replace(/\s/g,'')), c => c.charCodeAt(0))) };
@@ -212,20 +239,13 @@ if (hash) {
     $('mBtn').disabled = true; $('mBtn').textContent = 'Creating…'; $('mOut').hidden = true;
     try {
       const payload = { t: $('mTitle').value.trim(), w: $('mCW').value.trim(), h: $('mHint').value.trim(), d: await seal(url, pass) };
-      const base = location.href.split('#')[0];
-      $('mLink').value = base + '#' + strTo(JSON.stringify(payload));
+      const base = location.origin + location.pathname;
       const tok = getTok();
-      if (tok) {
-        if (!id) id = randId();
-        await saveShort(id, payload, tok);
-        $('mShort').value = base + '#' + id;
-        $('mShortLabel').textContent = 'Short link:';
-        $('mNote').textContent = 'Saved ✓ It can take about a minute before the short link starts working.';
-      } else {
-        $('mShort').value = $('mLink').value;
-        $('mShortLabel').textContent = 'Link (add a GitHub token below to get short links):';
-        $('mNote').textContent = '';
-      }
+      if (!tok) { showGate(); throw new Error('Locked. Paste your token again.'); }
+      if (!id) id = randId();
+      await saveShort(id, payload, tok);
+      $('mShort').value = base + '#' + id;
+      $('mNote').textContent = 'Saved ✓ It can take about a minute before the short link starts working.';
       $('mCopy').textContent = 'Copy link';
       $('mOut').hidden = false;
     } catch (x) {
