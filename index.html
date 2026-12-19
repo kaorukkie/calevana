@@ -151,7 +151,7 @@ async function loadPayload(h){
 }
 
 // Public half of the owner's signing key (safe to publish). Set once.
-const PUBKEY = '';
+const PUBKEY = 'YKyhM672Ormf0sU1DMeFTAnGrt0T512QwxozG3clwPA';
 // Turns the admin password into the private signing key (never stored in the repo)
 async function adminKey(adminPass){
   const base = await crypto.subtle.importKey('raw', enc.encode(adminPass), 'PBKDF2', false, ['deriveBits']);
