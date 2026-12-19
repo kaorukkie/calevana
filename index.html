@@ -78,26 +78,25 @@
     <input id="mUrl" placeholder="https://...">
     <label>Password</label>
     <input id="mPass" type="text" autocomplete="off">
-    <label>Short ID (optional — leave empty for a random one)</label>
-    <input id="mId" placeholder="gp5" autocomplete="off">
+    <div id="adminBox">
+      <label>Admin password (only you know this — it signs your links)</label>
+      <input id="mAdmin" type="password" autocomplete="off">
+      <label style="display:flex;gap:8px;align-items:center;margin-top:8px"><input id="mRemember" type="checkbox" style="width:auto"> Remember on this device</label>
+    </div>
     <button type="submit" id="mBtn">Create link</button>
     <div class="err" id="mErr"></div>
   </form>
   <div class="out" id="mOut" hidden>
-    <p class="small" style="text-align:left;color:var(--ink);margin:0 0 6px"><b>Almost done — save it on GitHub:</b></p>
-    <ol class="small" style="text-align:left;padding-left:18px;margin:0 0 4px;line-height:1.6">
-      <li>Tap <b>Copy file</b>.</li>
-      <li>Tap <b>Open GitHub</b> (log in if asked).</li>
-      <li>Select all the text there, delete it, paste.</li>
-      <li>Tap <b>Commit changes</b> → <b>Commit changes</b>.</li>
-    </ol>
-    <button type="button" id="mCopyFile">1. Copy file</button>
-    <a id="mGh" target="_blank" rel="noopener" style="display:block;text-decoration:none"><button type="button" style="background:#2a2a2d;color:var(--ink)">2. Open GitHub</button></a>
-    <textarea id="mFile" readonly hidden></textarea>
-    <label style="margin-top:18px">Your short link (works about a minute after you commit):</label>
-    <textarea id="mShort" readonly style="height:48px"></textarea>
-    <button type="button" id="mCopy">Copy short link</button>
+    <label>Your link — ready to share, nothing else to do:</label>
+    <textarea id="mShort" readonly></textarea>
+    <button type="button" id="mCopy">Copy link</button>
   </div>
+  <div class="out" id="mSetup" hidden>
+    <label>One-time setup — send this code to Claude:</label>
+    <textarea id="mPub" readonly style="height:48px"></textarea>
+    <p class="small" style="text-align:left">This code is not secret. Once it is added to the site, every link you make works right away. Remember your admin password — it can't be recovered.</p>
+  </div>
+  <button type="button" id="mForget" style="background:#2a2a2d;color:var(--ink)" hidden>Forget admin password on this device</button>
   <p class="small">Your password is never stored anywhere. If you forget it, just create a new link.</p>
 </div>
 
@@ -139,8 +138,33 @@ async function loadPayload(h){
       if (r.ok) { const all = await r.json(); if (all[h]) return all[h]; }
     } catch {}
   }
-  // Only links saved in links.json work (long #eyJ... links are not accepted)
+  // Signed link: #<payload>.<signature> — only links signed with the owner's admin password work
+  const dot = h.indexOf('.');
+  if (dot > 0 && PUBKEY) {
+    try {
+      const P = h.slice(0, dot), S = h.slice(dot + 1);
+      const key = await crypto.subtle.importKey('jwk', {kty:'OKP', crv:'Ed25519', x:PUBKEY}, {name:'Ed25519'}, false, ['verify']);
+      if (await crypto.subtle.verify({name:'Ed25519'}, key, b64u.from(S), enc.encode(P))) return JSON.parse(strFrom(P));
+    } catch {}
+  }
   return null;
+}
+
+// Public half of the owner's signing key (safe to publish). Set once.
+const PUBKEY = '';
+// Turns the admin password into the private signing key (never stored in the repo)
+async function adminKey(adminPass){
+  const base = await crypto.subtle.importKey('raw', enc.encode(adminPass), 'PBKDF2', false, ['deriveBits']);
+  const seed = new Uint8Array(await crypto.subtle.deriveBits({name:'PBKDF2', salt:enc.encode('calevana-admin-v1'), iterations:250000, hash:'SHA-256'}, base, 256));
+  const pkcs8 = new Uint8Array([0x30,0x2e,0x02,0x01,0x00,0x30,0x05,0x06,0x03,0x2b,0x65,0x70,0x04,0x22,0x04,0x20, ...seed]);
+  const priv = await crypto.subtle.importKey('pkcs8', pkcs8, {name:'Ed25519'}, true, ['sign']);
+  const pub = (await crypto.subtle.exportKey('jwk', priv)).x;
+  return { priv, pub, seed };
+}
+async function keyFromSeed(seed){
+  const pkcs8 = new Uint8Array([0x30,0x2e,0x02,0x01,0x00,0x30,0x05,0x06,0x03,0x2b,0x65,0x70,0x04,0x22,0x04,0x20, ...seed]);
+  const priv = await crypto.subtle.importKey('pkcs8', pkcs8, {name:'Ed25519'}, true, ['sign']);
+  return { priv, pub: (await crypto.subtle.exportKey('jwk', priv)).x, seed };
 }
 
 const ADMIN = new URLSearchParams(location.search).has('admin');
@@ -153,7 +177,7 @@ if (hash && !ADMIN) {
   const gate = document.getElementById('gate'); gate.hidden = false;
   if (!data || !data.d) {
     document.getElementById('gForm').hidden = true;
-    document.querySelector('#gate .sub').textContent = 'Link not found. If it was just created, wait a minute and refresh.';
+    document.querySelector('#gate .sub').textContent = 'This link is broken or incomplete.';
   } else {
     if (data.t) { document.getElementById('gTitle').textContent = data.t; document.title = '🔒 ' + data.t; }
     if (data.w) { const w = document.getElementById('gCW'); w.hidden = false; w.querySelector('span').textContent = data.w; }
@@ -178,13 +202,13 @@ if (hash && !ADMIN) {
   document.getElementById('empty').hidden = false;
 } else {
   // ---- create mode ----
-  // Anyone can open this form, but a link only works once it is in links.json,
-  // and only the repo owner (logged in on GitHub) can edit that file.
-  const REPO = 'kaorukkie/calevana', BRANCH = 'main';
-  const $ = id => document.getElementById(id);
+  // Anyone can open this form, but only links signed with the owner's admin password work.
+  const $ = id => document.getElementById(id), SEED_KEY = 'calevana_admin_seed';
   $('maker').hidden = false;
-  $('mGh').href = `https://github.com/${REPO}/edit/${BRANCH}/links.json`;
-  const randId = () => Array.from(crypto.getRandomValues(new Uint8Array(5)), n => 'abcdefghjkmnpqrstuvwxyz23456789'[n % 31]).join('');
+  const saved = () => { try { return localStorage.getItem(SEED_KEY) || ''; } catch { return ''; } };
+  const refresh = () => { const on = !!saved(); $('adminBox').hidden = on; $('mForget').hidden = !on; };
+  refresh();
+  $('mForget').onclick = () => { try { localStorage.removeItem(SEED_KEY); } catch {} refresh(); };
   const copy = async (text, btn, label) => {
     try { await navigator.clipboard.writeText(text); }
     catch { const t = document.createElement('textarea'); t.value = text; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove(); }
@@ -194,21 +218,23 @@ if (hash && !ADMIN) {
   $('mForm').addEventListener('submit', async e => {
     e.preventDefault();
     const url = $('mUrl').value.trim(), pass = $('mPass').value, err = $('mErr'); err.textContent = '';
+    $('mOut').hidden = true; $('mSetup').hidden = true;
     if (!/^https?:\/\//i.test(url)) return err.textContent = 'The destination link must start with https://';
     if (!pass) return err.textContent = 'Please enter a password.';
-    let id = $('mId').value.trim();
-    if (id && !SHORT_ID.test(id)) return err.textContent = 'Short ID: letters, numbers, - or _ only.';
-    $('mBtn').disabled = true; $('mBtn').textContent = 'Creating…'; $('mOut').hidden = true;
+    if (!saved() && !$('mAdmin').value) return err.textContent = 'Please enter your admin password.';
+    $('mBtn').disabled = true; $('mBtn').textContent = 'Creating…';
     try {
-      let links = {};
-      const r = await fetch('links.json?v=' + Date.now(), { cache: 'no-store' });
-      if (r.ok) links = await r.json(); else if (r.status !== 404) throw new Error('Could not load links.json (' + r.status + ').');
-      if (!id) do { id = randId(); } while (links[id]);
-      if (links[id]) throw new Error('Short ID "' + id + '" is already used. Pick another one.');
-      links[id] = { t: $('mTitle').value.trim(), w: $('mCW').value.trim(), h: $('mHint').value.trim(), d: await seal(url, pass) };
-      $('mFile').value = JSON.stringify(links, null, 2) + '\n';
-      $('mShort').value = location.origin + location.pathname + '#' + id;
-      $('mCopyFile').textContent = '1. Copy file'; $('mCopy').textContent = 'Copy short link';
+      let k;
+      try { k = saved() ? await keyFromSeed(b64u.from(saved())) : await adminKey($('mAdmin').value); }
+      catch { throw new Error('This browser is too old to sign links. Please update it.'); }
+      if (!PUBKEY) { $('mPub').value = k.pub; $('mSetup').hidden = false; return; }
+      if (k.pub !== PUBKEY) { try { localStorage.removeItem(SEED_KEY); } catch {} refresh(); throw new Error('Wrong admin password.'); }
+      if ($('mRemember').checked) { try { localStorage.setItem(SEED_KEY, b64u.to(k.seed)); } catch {} }
+      $('mAdmin').value = ''; refresh();
+      const P = strTo(JSON.stringify({ t: $('mTitle').value.trim(), w: $('mCW').value.trim(), h: $('mHint').value.trim(), d: await seal(url, pass) }));
+      const S = b64u.to(await crypto.subtle.sign({name:'Ed25519'}, k.priv, enc.encode(P)));
+      $('mShort').value = location.origin + location.pathname + '#' + P + '.' + S;
+      $('mCopy').textContent = 'Copy link';
       $('mOut').hidden = false;
     } catch (x) {
       err.textContent = x.message || 'Something went wrong.';
@@ -216,7 +242,6 @@ if (hash && !ADMIN) {
       $('mBtn').disabled = false; $('mBtn').textContent = 'Create link';
     }
   });
-  $('mCopyFile').addEventListener('click', () => copy($('mFile').value, $('mCopyFile'), '1. Copied ✓'));
   $('mCopy').addEventListener('click', () => copy($('mShort').value, $('mCopy'), 'Copied ✓'));
 }
 </script>
